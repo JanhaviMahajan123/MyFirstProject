@@ -27,34 +27,34 @@ All records are stored on the Ethereum blockchain. No centralized authority or d
 
  Step 1: Compile & Deploy the Smart Contract
 
-•	Go to  Remix IDE
-•	Create a new file named verification.sol
-•	Paste your smart contract code into it
-•	In the Solidity Compiler tab:
-•	Select compiler version (e.g., 0.8.0 or higher)
-•	Click Compile verification.sol
-•	Go to the Deploy & Run Transactions tab:
-•	Set Environment → Injected Provider – MetaMask
-•	Connect MetaMask (it will use your test network, e.g., Sepolia, Goerli, or Ganache)
-•	Click Deploy
+i.	Go to  Remix IDE
+ii.	Create a new file named verification.sol
+iii.	Paste your smart contract code into it
+iv.	In the Solidity Compiler tab:
+v.	Select compiler version (e.g., 0.8.0 or higher)
+vi.	Click Compile verification.sol
+vii.	Go to the Deploy & Run Transactions tab:
+viii.	Set Environment → Injected Provider – MetaMask
+ix.	Connect MetaMask (it will use your test network, e.g., Sepolia, Goerli, or Ganache)
+x.	Click Deploy
 
  Once deployed, you’ll see a contract address — copy it!
 This is what your frontend (index.html) will use to interact with the blockchain.
 
  Step 2: Set Up the Frontend (index.html)
-•	Open your project folder in VS Code or any editor
-•	In your index.html, locate the part where the contract address and ABI are defined — replace them with:
-•	const contractAddress = "YOUR_DEPLOYED_CONTRACT_ADDRESS";
-•	const contractABI = [ /* paste your contract ABI here */ ];
-•	 You can get the ABI from Remix → Compilation Details → “ABI” → Copy
-•	Save the file.
+i.	Open your project folder in VS Code or any editor
+ii.	In your index.html, locate the part where the contract address and ABI are defined — replace them with:
+iii.	const contractAddress = "YOUR_DEPLOYED_CONTRACT_ADDRESS";
+iv.	const contractABI = [ /* paste your contract ABI here */ ];
+v.	 You can get the ABI from Remix → Compilation Details → “ABI” → Copy
+vi.	Save the file.
 
  Step 3: Run the Web App
 Step 4: Connect MetaMask
-•	Open the web page (index.html or localhost)
-•	Click “Connect Wallet” (it will open MetaMask)
-•	Select your test network (Sepolia / Goerli)
-•	Approve the connection
+i.	Open the web page (index.html or localhost)
+ii.	Click “Connect Wallet” (it will open MetaMask)
+iii.	Select your test network (Sepolia / Goerli)
+iv.	Approve the connection
 
 Step 5: Test the DApp
  To Register a Document:
