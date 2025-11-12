@@ -1,0 +1,811 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ZKP Document Verifier DApp</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Ethers.js CDN for Blockchain Interaction -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.7.0/ethers.umd.min.js"></script>
+    <!-- Inter Font -->
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f0f4f8;
+        }
+        .card {
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 0 10px -5px rgba(0, 0, 0, 0.04);
+        }
+        .btn-primary {
+            transition: all 0.2s;
+        }
+        .btn-primary:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center p-4">
+
+    <div class="w-full max-w-4xl">
+        <!-- Header and Wallet Status -->
+        <header class="flex justify-between items-center py-4 px-6 bg-white rounded-xl card mb-6">
+            <h1 class="text-3xl font-bold text-gray-800">🔒 ZKP Document Registry</h1>
+            <div id="wallet-status" class="flex items-center space-x-4">
+                <button id="connect-button" onclick="connectWallet()" class="bg-indigo-600 text-white font-semibold py-2 px-4 rounded-lg btn-primary hover:bg-indigo-700">
+                    Connect MetaMask
+                </button>
+                <div id="account-info" class="hidden flex items-center space-x-2">
+                    <p id="account-address" class="text-sm font-medium text-gray-600 truncate max-w-[120px]"></p>
+                    <button onclick="disconnectWallet()" class="text-xs text-red-500 hover:text-red-700 border border-red-500 px-2 py-1 rounded-full">
+                        Logout
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Application Content -->
+        <main id="app-content" class="space-y-6">
+
+            <!-- Information Box
+            <div class="bg-blue-100 border-l-4 border-blue-500 text-blue-800 p-4 rounded-lg card">
+                <p class="font-bold">ZKP-Inspired Verification Flow</p>
+                <p class="text-sm mt-1">
+                    This DApp proves knowledge of a document without revealing the data on-chain. When uploading, the hash of the file and the hash of a private "Secret Key" are stored. To verify, you must provide the Secret Key, which the contract hashes and checks against the stored hash, acting as the ZKP proof validator.
+                </p>
+            </div> -->
+
+            <!-- Global Status Message -->
+            <div id="status-message" class="hidden p-3 rounded-lg font-medium text-center"></div>
+
+            <!-- Document Upload Section -->
+            <section class="bg-white p-6 rounded-xl card">
+                <h2 class="text-2xl font-semibold text-gray-700 mb-4">Upload Document (Register Hash)</h2>
+                <form id="upload-form" class="space-y-4">
+                    <div>
+                        <label for="docFile" class="block text-sm font-medium text-gray-700">1. Select Document File (.pdf, .txt, etc.)</label>
+                        <input type="file" id="docFile" required class="mt-1 block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100">
+                    </div>
+                    <div>
+                        <label for="docSecret" class="block text-sm font-medium text-gray-700">2. Enter Secret Key (The ZKP Witness - keep this private!)</label>
+                        <input type="password" id="docSecret" placeholder="e.g., MySecretPassword123" required class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-indigo-500 focus:border-indigo-500">
+                    </div>
+                    <div>
+                        <label for="docDescription" class="block text-sm font-medium text-gray-700">3. Document Description</label>
+                        <input type="text" id="docDescription" placeholder="e.g., My University Diploma 2024" required class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-indigo-500 focus:border-indigo-500">
+                    </div>
+                    <button type="submit" class="w-full bg-green-600 text-white font-bold py-3 px-4 rounded-lg btn-primary hover:bg-green-700" disabled>
+                        Register Hash on Blockchain
+                    </button>
+                </form>
+            </section>
+
+            <!-- Document List and Actions -->
+            <section class="bg-white p-6 rounded-xl card">
+                <h2 class="text-2xl font-semibold text-gray-700 mb-4">Your Registered Documents</h2>
+                <div id="documents-list" class="space-y-4">
+                    <p class="text-gray-500" id="loading-text">Connect wallet to view documents...</p>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- Modals for Verification/Transaction Status (simplified) -->
+    <div id="modal-container"></div>
+    
+<script>
+    // --- Configuration (IMPORTANT: Update these values after deployment) ---
+    const CONTRACT_ADDRESS = "0x562eB8ED858441A22052D9830eC65765673C0171"; // <-- REPLACE
+    
+    // The ABI (Application Binary Interface) of the deployed contract
+    const CONTRACT_ABI = [
+        // Paste the full ABI from your deployed DocumentVerification.sol here
+        {
+            "inputs": [
+                {
+                    "internalType": "bytes32",
+                    "name": "_docHash",
+                    "type": "bytes32"
+                },
+                {
+                    "internalType": "bytes32",
+                    "name": "_secretKeyHash",
+                    "type": "bytes32"
+                },
+                {
+                    "internalType": "string",
+                    "name": "_description",
+                    "type": "string"
+                }
+            ],
+            "name": "uploadDocument",
+            "outputs": [],
+            "stateMutability": "nonpayable",
+            "type": "function"
+        },
+        {
+            "inputs": [
+                {
+                    "internalType": "bytes32",
+                    "name": "_docHash",
+                    "type": "bytes32"
+                },
+                {
+                    "internalType": "string",
+                    "name": "_secretKey",
+                    "type": "string"
+                }
+            ],
+            "name": "verifyDocument",
+            "outputs": [],
+            "stateMutability": "nonpayable",
+            "type": "function"
+        },
+        {
+            "inputs": [
+                {
+                    "internalType": "bytes32",
+                    "name": "_docHash",
+                    "type": "bytes32"
+                }
+            ],
+            "name": "deleteDocument",
+            "outputs": [],
+            "stateMutability": "nonpayable",
+            "type": "function"
+        },
+        {
+            "inputs": [
+                {
+                    "internalType": "address",
+                    "name": "",
+                    "type": "address"
+                },
+                {
+                    "internalType": "uint256",
+                    "name": "",
+                    "type": "uint256"
+                }
+            ],
+            "name": "userDocuments",
+            "outputs": [
+                {
+                    "internalType": "bytes32",
+                    "name": "documentHash",
+                    "type": "bytes32"
+                },
+                {
+                    "internalType": "bytes32",
+                    "name": "secretKeyHash",
+                    "type": "bytes32"
+                },
+                {
+                    "internalType": "bool",
+                    "name": "isVerified",
+                    "type": "bool"
+                },
+                {
+                    "internalType": "uint256",
+                    "name": "timestamp",
+                    "type": "uint256"
+                },
+                {
+                    "internalType": "string",
+                    "name": "description",
+                    "type": "string"
+                }
+            ],
+            "stateMutability": "view",
+            "type": "function"
+        },
+        {
+            "inputs": [],
+            "name": "getDocuments",
+            "outputs": [
+                {
+                    "components": [
+                        {
+                            "internalType": "bytes32",
+                            "name": "documentHash",
+                            "type": "bytes32"
+                        },
+                        {
+                            "internalType": "bytes32",
+                            "name": "secretKeyHash",
+                            "type": "bytes32"
+                        },
+                        {
+                            "internalType": "bool",
+                            "name": "isVerified",
+                            "type": "bool"
+                        },
+                        {
+                            "internalType": "uint256",
+                            "name": "timestamp",
+                            "type": "uint256"
+                        },
+                        {
+                            "internalType": "string",
+                            "name": "description",
+                            "type": "string"
+                        }
+                    ],
+                    "internalType": "struct DocumentVerification.Document[]",
+                    "name": "",
+                    "type": "tuple[]"
+                }
+            ],
+            "stateMutability": "view",
+            "type": "function"
+        },
+        {
+            "anonymous": false,
+            "inputs": [
+                {
+                    "indexed": true,
+                    "internalType": "address",
+                    "name": "owner",
+                    "type": "address"
+                },
+                {
+                    "indexed": false,
+                    "internalType": "bytes32",
+                    "name": "docHash",
+                    "type": "bytes32"
+                },
+                {
+                    "indexed": false,
+                    "internalType": "string",
+                    "name": "description",
+                    "type": "string"
+                }
+            ],
+            "name": "DocumentUploaded",
+            "type": "event"
+        },
+        {
+            "anonymous": false,
+            "inputs": [
+                {
+                    "indexed": true,
+                    "internalType": "address",
+                    "name": "owner",
+                    "type": "address"
+                },
+                {
+                    "indexed": false,
+                    "internalType": "bytes32",
+                    "name": "docHash",
+                    "type": "bytes32"
+                }
+            ],
+            "name": "DocumentVerified",
+            "type": "event"
+        },
+        {
+            "anonymous": false,
+            "inputs": [
+                {
+                    "indexed": true,
+                    "internalType": "address",
+                    "name": "owner",
+                    "type": "address"
+                },
+                {
+                    "indexed": false,
+                    "internalType": "bytes32",
+                    "name": "docHash",
+                    "type": "bytes32"
+                }
+            ],
+            "name": "DocumentDeleted",
+            "type": "event"
+        }
+    ];
+
+    // --- Global State Variables ---
+    let provider;
+    let signer;
+    let account;
+    let contract;
+    let documents = [];
+
+    // --- Utility Functions ---
+
+    /**
+     * @dev Displays a temporary status message in the dedicated area.
+     * @param message The message text.
+     * @param type 'success', 'error', or 'info'.
+     */
+    function showStatus(message, type = 'info') {
+        const statusDiv = document.getElementById('status-message');
+        let classes;
+        switch (type) {
+            case 'success':
+                classes = 'bg-green-100 text-green-800';
+                break;
+            case 'error':
+                classes = 'bg-red-100 text-red-800';
+                break;
+            case 'warning':
+                classes = 'bg-yellow-100 text-yellow-800';
+                break;
+            case 'info':
+            default:
+                classes = 'bg-blue-100 text-blue-800';
+                break;
+        }
+        statusDiv.className = `p-3 rounded-lg font-medium text-center ${classes}`;
+        statusDiv.textContent = message;
+        statusDiv.classList.remove('hidden');
+
+        setTimeout(() => {
+            statusDiv.classList.add('hidden');
+        }, 5000);
+    }
+
+    /**
+     * @dev Calculates the SHA-256 hash of a file's content using the native SubtleCrypto API.
+     * @param file The file object from the input.
+     * @returns A Promise that resolves to the hex string of the hash (bytes32 format).
+     */
+    async function calculateFileHash(file) {
+        if (!file) return null;
+        try {
+            const buffer = await file.arrayBuffer();
+            const hashBuffer = await crypto.subtle.digest('SHA-256', buffer);
+            
+            // Convert ArrayBuffer to Hex String (0x prefix required for bytes32 in Solidity)
+            const hashArray = Array.from(new Uint8Array(hashBuffer));
+            const hashHex = '0x' + hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+            
+            return hashHex;
+        } catch (error) {
+            console.error("Error hashing file:", error);
+            showStatus("Failed to calculate file hash. Check console.", 'error');
+            return null;
+        }
+    }
+
+    /**
+     * @dev Hashes a string using keccak256, matching Solidity's default hash function for strings
+     * encoded with abi.encodePacked.
+     * @param str The string to hash (e.g., the secret key).
+     * @returns The keccak256 hash string (bytes32 format).
+     */
+    function hashStringKeccak(str) {
+        // ethers.keccak256 automatically handles abi.encodePacked for a single string parameter.
+        return ethers.keccak256(ethers.toUtf8Bytes(str));
+    }
+
+
+    // --- MetaMask and Ethers.js Functions ---
+
+    /**
+     * @dev Attempts to connect to MetaMask and initialize Ethers.js components.
+     */
+    async function connectWallet() {
+        if (typeof window.ethereum === 'undefined') {
+            showStatus("MetaMask not installed. Please install MetaMask to use this DApp.", 'error');
+            return;
+        }
+        
+        try {
+            // Request account access
+            const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+            account = accounts[0];
+
+            // Initialize Ethers components
+            provider = new ethers.BrowserProvider(window.ethereum);
+            signer = await provider.getSigner();
+            
+            // Initialize the contract instance connected to the signer (for write operations)
+            // Note: If CONTRACT_ADDRESS is the placeholder, this will fail gracefully when transactions are attempted
+            if (CONTRACT_ADDRESS && CONTRACT_ADDRESS !== "YOUR_DEPLOYED_CONTRACT_ADDRESS_HERE") {
+                contract = new ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI, signer);
+            } else {
+                showStatus("Warning: Contract address is a placeholder. Document actions will fail.", 'warning');
+            }
+
+
+            updateUI(true);
+            showStatus("Wallet connected successfully!", 'success');
+            // FIX: Call loadUserData here to fetch documents immediately after successful connection
+            await loadUserData(); 
+            
+            // Set up listener for account changes (for persistence/re-login)
+            if (!window.ethereum.listeners('accountsChanged').includes(handleAccountsChanged)) {
+                window.ethereum.on('accountsChanged', handleAccountsChanged);
+            }
+            if (!window.ethereum.listeners('chainChanged').includes(handleChainChanged)) {
+                window.ethereum.on('chainChanged', handleChainChanged);
+            }
+
+
+        } catch (error) {
+            console.error("Connection failed:", error);
+            showStatus("Wallet connection rejected or failed.", 'error');
+        }
+    }
+    
+    /**
+     * @dev Handles account change events (like login/logout/switch).
+     */
+    async function handleAccountsChanged(accounts) {
+        if (accounts.length === 0) {
+            // User disconnected or locked MetaMask
+            disconnectWallet();
+        } else if (accounts[0] !== account) {
+            // Account switched
+            account = accounts[0];
+            await connectWallet(); // Re-initialize everything for the new account
+        }
+    }
+
+    /**
+     * @dev Handles network/chain change events.
+     */
+    async function handleChainChanged(chainId) {
+        // Reloading is the easiest way to handle chain changes
+        window.location.reload(); 
+    }
+
+
+    /**
+     * @dev Disconnects and resets UI state.
+     */
+    function disconnectWallet() {
+        account = null;
+        provider = null;
+        signer = null;
+        contract = null;
+        documents = [];
+        // FIX: Ensure UI is reset and list is cleared when explicitly logging out.
+        updateUI(false); 
+        renderDocumentList([]); // Explicitly clear the list content
+        showStatus("Logged out successfully. Documents cleared.", 'info');
+    }
+
+    /**
+     * @dev Updates the UI components based on wallet connection status.
+     * @param isConnected Boolean reflecting connection status.
+     */
+    function updateUI(isConnected) {
+        const connectButton = document.getElementById('connect-button');
+        const accountInfo = document.getElementById('account-info');
+        const accountAddress = document.getElementById('account-address');
+        const uploadButton = document.querySelector('#upload-form button[type="submit"]');
+        const loadingText = document.getElementById('loading-text');
+
+        if (isConnected && account) {
+            connectButton.classList.add('hidden');
+            accountInfo.classList.remove('hidden');
+            accountAddress.textContent = account;
+            uploadButton.disabled = false;
+            loadingText.textContent = 'Loading your documents...';
+        } else {
+            connectButton.classList.remove('hidden');
+            accountInfo.classList.add('hidden');
+            // Clear account address when logged out
+            accountAddress.textContent = ''; 
+            uploadButton.disabled = true;
+            loadingText.textContent = 'Connect wallet to view documents...';
+            // ensure the list container is reset to initial state
+            document.getElementById('documents-list').innerHTML = `<p class="text-gray-500" id="loading-text">Connect wallet to view documents...</p>`; 
+        }
+    }
+    
+    /**
+     * @dev Fetches the user's document list from the smart contract.
+     * This ensures data persistence across logins/logouts.
+     */
+    async function loadUserData() {
+        if (!contract || !account) {
+            renderDocumentList([]);
+            return;
+        }
+        
+        try {
+            // Check if contract address is valid before calling
+            if (CONTRACT_ADDRESS === "YOUR_DEPLOYED_CONTRACT_ADDRESS_HERE") {
+                 showStatus("Cannot load documents: Contract address is a placeholder.", 'error');
+                 renderDocumentList([]);
+                 return;
+            }
+            
+            // Call the view function to get all documents for the current user
+            const contractWithProvider = new ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI, provider);
+            
+            // Set loading text while waiting
+            document.getElementById('loading-text').textContent = 'Fetching data from blockchain...'; 
+            
+            // Ensure the call is made from the connected account context for contract logic
+            documents = await contractWithProvider.getDocuments({ from: account });
+            
+            renderDocumentList(documents);
+        } catch (error) {
+            console.error("Error loading user data:", error);
+            showStatus("Failed to load documents from the blockchain. Check if contract address is correct and deployed on the current network.", 'error');
+            renderDocumentList([]);
+        }
+    }
+
+    // --- Transaction Functions ---
+
+    /**
+     * @dev Registers the document and secret key hashes on the blockchain.
+     * @param docHash The computed file hash.
+     * @param secretKeyHash The hash of the user-provided secret.
+     * @param description The document description.
+     */
+    async function registerDocument(docHash, secretKeyHash, description) {
+        if (!contract) return showStatus("Wallet not connected.", 'error');
+        if (CONTRACT_ADDRESS === "YOUR_DEPLOYED_CONTRACT_ADDRESS_HERE") {
+            return showStatus("Cannot upload: Contract address is a placeholder.", 'error');
+        }
+        
+        try {
+            showStatus("Submitting document hash and secret key hash to the blockchain...", 'info');
+            
+            // Send the transaction
+            const tx = await contract.uploadDocument(
+                docHash, 
+                secretKeyHash, 
+                description
+            );
+
+            // Wait for the transaction to be mined
+            showStatus(`Transaction submitted. Waiting for confirmation: ${tx.hash.substring(0, 10)}...`, 'warning');
+            const receipt = await tx.wait();
+
+            if (receipt.status === 1) {
+                showStatus("Document hash successfully registered!", 'success');
+                // Reload data after successful transaction (ensures persistence)
+                await loadUserData();
+                document.getElementById('upload-form').reset();
+            } else {
+                showStatus("Transaction failed on-chain.", 'error');
+            }
+
+        } catch (error) {
+            console.error("Upload transaction failed:", error);
+            showStatus(`Transaction failed: ${error.reason || error.message.substring(0, 80)}`, 'error');
+        }
+    }
+    
+    /**
+     * @dev Initiates the ZKP-Inspired verification process on the contract.
+     * @param docHash The hash of the document to verify.
+     */
+    async function verifyDocumentZKP(docHash) {
+        if (!contract) return showStatus("Wallet not connected.", 'error');
+        if (CONTRACT_ADDRESS === "YOUR_DEPLOYED_CONTRACT_ADDRESS_HERE") {
+            return showStatus("Cannot verify: Contract address is a placeholder.", 'error');
+        }
+        
+        // Custom modal replacement for prompt()
+        const secretKey = await showInputModal("Enter Secret Key", "ZKP Verification: Please enter the Secret Key you used when uploading the document with hash " + docHash.substring(0, 10) + "...", "Verify");
+        if (!secretKey) return;
+        
+        try {
+            showStatus("Attempting ZKP verification on the blockchain...", 'info');
+
+            // Call the verification transaction
+            const tx = await contract.verifyDocument(docHash, secretKey);
+
+            showStatus(`Verification transaction submitted. Waiting for confirmation: ${tx.hash.substring(0, 10)}...`, 'warning');
+            const receipt = await tx.wait();
+
+            if (receipt.status === 1) {
+                showStatus("Document successfully verified (ZKP Proof accepted)!", 'success');
+                await loadUserData(); // Reload list to show 'Verified' status
+            } else {
+                showStatus("Verification transaction failed on-chain.", 'error');
+            }
+
+        } catch (error) {
+            console.error("Verification failed:", error);
+            // Attempt to parse the revert reason
+            const reason = error.reason || error.message || "Unknown error";
+            showStatus(`Verification failed: ${reason.includes("Invalid Secret Key") ? "Invalid Secret Key provided!" : reason.substring(0, 80)}`, 'error');
+        }
+    }
+
+    /**
+     * @dev Deletes the document metadata from the contract.
+     * @param docHash The hash of the document to delete.
+     */
+    async function deleteDocument(docHash) {
+        if (!contract) return showStatus("Wallet not connected.", 'error');
+        if (CONTRACT_ADDRESS === "YOUR_DEPLOYED_CONTRACT_ADDRESS_HERE") {
+            return showStatus("Cannot delete: Contract address is a placeholder.", 'error');
+        }
+
+        // Custom modal replacement for confirm()
+        const confirmed = await showConfirmationModal("Confirm Deletion", "Are you sure you want to permanently delete the metadata for document " + docHash.substring(0, 10) + "? This action is irreversible!", "Delete");
+        if (!confirmed) return;
+
+        try {
+            showStatus("Deleting document metadata from the blockchain...", 'info');
+
+            // Call the delete transaction
+            const tx = await contract.deleteDocument(docHash);
+
+            showStatus(`Deletion transaction submitted. Waiting for confirmation: ${tx.hash.substring(0, 10)}...`, 'warning');
+            const receipt = await tx.wait();
+
+            if (receipt.status === 1) {
+                showStatus("Document metadata successfully deleted!", 'success');
+                await loadUserData(); // Reload list
+            } else {
+                showStatus("Deletion transaction failed on-chain.", 'error');
+            }
+        } catch (error) {
+            console.error("Deletion failed:", error);
+            showStatus(`Deletion failed: ${error.reason || error.message.substring(0, 80)}`, 'error');
+        }
+    }
+
+    // --- UI Rendering and Event Handlers ---
+
+    /**
+     * @dev Renders the list of documents fetched from the contract.
+     */
+    function renderDocumentList(docList) {
+        const listContainer = document.getElementById('documents-list');
+        listContainer.innerHTML = '';
+        
+        if (!account) {
+            listContainer.innerHTML = `<p class="text-gray-500" id="loading-text">Connect wallet to view documents...</p>`;
+            return;
+        }
+
+        if (docList.length === 0) {
+            listContainer.innerHTML = `<p class="text-gray-500">No documents registered yet for ${account.substring(0, 6)}...</p>`;
+            return;
+        }
+
+        docList.forEach(doc => {
+            const hashShort = doc.documentHash.substring(0, 8) + '...' + doc.documentHash.substring(doc.documentHash.length - 4);
+            const statusClass = doc.isVerified ? 'bg-green-500' : 'bg-yellow-500';
+            const statusText = doc.isVerified ? 'Verified' : 'Pending ZKP Proof';
+
+            const docElement = document.createElement('div');
+            docElement.className = 'flex flex-col md:flex-row items-start md:items-center justify-between p-4 border border-gray-200 rounded-lg shadow-sm space-y-2 md:space-y-0';
+            docElement.innerHTML = `
+                <div class="flex-grow min-w-0">
+                    <p class="font-semibold text-gray-800 truncate">${doc.description}</p>
+                    <p class="text-xs text-gray-500 mt-1">Hash: ${hashShort}</p>
+                </div>
+                <div class="flex items-center space-x-3 mt-2 md:mt-0">
+                    <span class="px-3 py-1 text-xs font-semibold rounded-full text-white ${statusClass}">
+                        ${statusText}
+                    </span>
+                    <button 
+                        onclick="verifyDocumentZKP('${doc.documentHash}')" 
+                        class="bg-indigo-500 text-white text-sm font-medium py-2 px-3 rounded-lg hover:bg-indigo-600 transition duration-150"
+                        ${doc.isVerified ? 'disabled title="Document already verified"' : ''}
+                    >
+                        ${doc.isVerified ? 'Verified' : 'Verify (ZKP)'}
+                    </button>
+                    <button 
+                        onclick="deleteDocument('${doc.documentHash}')" 
+                        class="bg-red-500 text-white text-sm font-medium py-2 px-3 rounded-lg hover:bg-red-600 transition duration-150"
+                    >
+                        Delete
+                    </button>
+                </div>
+            `;
+            listContainer.appendChild(docElement);
+        });
+    }
+
+    /**
+     * @dev Main handler for the document upload form submission.
+     */
+    document.getElementById('upload-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        
+        const fileInput = document.getElementById('docFile');
+        const secretInput = document.getElementById('docSecret');
+        const descInput = document.getElementById('docDescription');
+        
+        if (!fileInput.files.length || !secretInput.value || !descInput.value) {
+            return showStatus("Please select a file, enter the secret key, and provide a description.", 'warning');
+        }
+
+        const file = fileInput.files[0];
+        const secret = secretInput.value;
+        const description = descInput.value;
+        
+        // Step 1: Calculate the Document Hash (Public Input)
+        showStatus("Calculating file hash locally...", 'info');
+        const docHash = await calculateFileHash(file);
+        if (!docHash) return;
+
+        // Step 2: Calculate the Secret Key Hash (Hidden Witness Hash)
+        const secretKeyHash = hashStringKeccak(secret);
+
+        // Step 3: Register Hashes on Blockchain
+        await registerDocument(docHash, secretKeyHash, description);
+    });
+    
+    // --- Custom Modals (to replace alert/prompt/confirm) ---
+
+    function createModal(title, message, inputType, confirmText) {
+        return new Promise((resolve) => {
+            const modalContainer = document.getElementById('modal-container');
+            const isInput = inputType === 'text';
+
+            const modalHTML = `
+                <div id="custom-modal" class="fixed inset-0 bg-gray-600 bg-opacity-75 flex items-center justify-center p-4 z-50">
+                    <div class="bg-white rounded-xl p-6 w-full max-w-md shadow-2xl">
+                        <h3 class="text-xl font-bold text-gray-800 mb-4">${title}</h3>
+                        <p class="text-gray-600 mb-4">${message}</p>
+                        ${isInput ? `<input type="password" id="modal-input" placeholder="Enter secret key here" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 mb-4">` : ''}
+                        <div class="flex justify-end space-x-3">
+                            <button id="modal-cancel" class="bg-gray-200 text-gray-800 font-medium py-2 px-4 rounded-lg hover:bg-gray-300 transition">Cancel</button>
+                            <button id="modal-confirm" class="bg-indigo-600 text-white font-medium py-2 px-4 rounded-lg hover:bg-indigo-700 transition">${confirmText}</button>
+                        </div>
+                    </div>
+                </div>
+            `;
+            
+            modalContainer.innerHTML = modalHTML;
+            const modal = document.getElementById('custom-modal');
+            const confirmBtn = document.getElementById('modal-confirm');
+            const cancelBtn = document.getElementById('modal-cancel');
+            const inputField = document.getElementById('modal-input');
+
+            const cleanup = () => {
+                modalContainer.innerHTML = '';
+            };
+
+            confirmBtn.onclick = () => {
+                const result = isInput ? inputField.value : true;
+                cleanup();
+                resolve(result);
+            };
+
+            cancelBtn.onclick = () => {
+                cleanup();
+                resolve(isInput ? null : false);
+            };
+
+            if (isInput) {
+                inputField.focus();
+            }
+        });
+    }
+
+    function showInputModal(title, message, confirmText) {
+        return createModal(title, message, 'text', confirmText);
+    }
+
+    function showConfirmationModal(title, message, confirmText) {
+        return createModal(title, message, 'confirm', confirmText);
+    }
+    
+    // --- Initialization ---
+    document.addEventListener('DOMContentLoaded', () => {
+        // Automatically check if MetaMask is already connected on page load (persistence)
+        if (window.ethereum && window.ethereum.selectedAddress) {
+            connectWallet();
+        } else {
+             // Initialize the UI to show disconnected state
+             updateUI(false);
+        }
+        
+        // Initial call to update UI even if not connected, ensuring placeholders are correct
+        updateUI(!!account); 
+
+        // Initial render to show "Connect wallet" message
+        renderDocumentList(documents);
+    });
+
+</script>
+
+</body>
+</html>
